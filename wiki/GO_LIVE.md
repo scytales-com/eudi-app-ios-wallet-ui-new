@@ -877,9 +877,10 @@ is more than one, as on Android:
   has already tried to send its response: after a failed send, whether WalletKit reported the failure, the verifier
   rejected the response or the network failed, Back closes the request without a second answer, so the history keeps
   the first result. A failure before anything left the device, or a WalletKit authentication prompt cancelled with
-  `userAuthenticationRequired` on (it is off), then leaves the verifier to its own timeout. After a failed send, Retry
-  on the error screen sends nothing (WalletKit has put the session in its error state); Share on the request screen
-  sends the response again, as in the upstream app.
+  `userAuthenticationRequired` on (it is off), then leaves the verifier to its own timeout. After a failed send,
+  "Try again" on the loading screen resends the response prepared from the user's selection. After a successful
+  retry, tapping "Done" on the success screen opens the verifier's HTTPS redirect when supplied. For a presentation
+  inside issuance, the issuance flow receives the redirect and continues.
 
 Where a document location is an HTTP(S) link, "Open document" opens it in the browser. These
 details are informational: sharing still uses the existing share flow, and WalletKit binds each
@@ -1031,9 +1032,12 @@ web presentment through Apple's Identity Document Services APIs.
 Production tasks:
 
 * Confirm entitlement approval for Digital Credentials API / Mobile Document Provider.
-* Confirm the main app and extension provisioning profiles contain the required entitlements.
+* Provision the main app and the Identity Document Provider extension for Digital Credentials API / Mobile
+  Document Provider. Keep their approved mobile document types in sync. The extension uses this entitlement
+  to restore registrations after the user re-enables the wallet in iOS Settings.
 * Confirm App Group and Keychain Sharing values match for the main app and extension.
-* Confirm only production-supported document types are listed in `EudiWallet.entitlements`.
+* Confirm only production-supported document types are listed in `EudiWallet.entitlements` and
+  `EudiReferenceWalletIDProvider.entitlements`.
 * Confirm registration and deregistration behavior for active, expired, revoked, and deleted
   documents.
 * Confirm the extension authorization UI clearly shows requester identity, requested attributes,
@@ -1050,10 +1054,19 @@ Current registration behavior:
   registered, and websites reported "no eligible IDs". While `notDetermined` the store is touched only to register a
   document: reading its registrations in that state did not return on the simulator.
 * Only CBOR documents are registered (`document.docDataFormat == .cbor`).
-* Registrations are reconciled against storage rather than tracked incrementally, so a document deleted in the app is deregistered, and a registration left behind by an earlier build is removed after login by a pass that runs in a task of its own once the dashboard has loaded the documents, so a slow registration store holds up neither the tabs nor the background checks. Passes run one at a time (`SerialCheckRunner`).
+* When the user re-enables the wallet as a document provider in iOS Settings, the extension loads shared wallet
+  documents and reconciles registrations through `performRegistrationUpdates()`. The same offering and
+  eligibility checks apply while the main app is closed.
+* Registrations are reconciled against shared storage. A document deleted in the app is deregistered, and a
+  registration left behind by an earlier build is removed after login. The dashboard starts the registration pass
+  in its own task, so a slow registration store holds up neither the tabs nor the background checks. Each
+  process serializes its passes (`SerialCheckRunner`). After applying a pass, it repeats if it can read a different
+  set of eligible registrations.
 * A document with a revocation record (revoked, suspended or unrecognised) is not registered, and the registrations are
-  updated whenever a revocation check stores or clears a record; when the records cannot be read nothing is
-  registered, as on Android. The extension does not offer an option that would include such a document, and declines
+  updated whenever a revocation check stores or clears a record. If the documents cannot be read, current
+  registrations stay in place when the revocation records are readable and have no blocked document IDs.
+  Unreadable revocation records, or unreadable documents with known blocked IDs, cause withdrawal.
+  The extension does not offer an option that would include a blocked document, and declines
   the request when no option is left (`DocumentProviderPolicy.options`,
   `RequestAuthorizationInteractor.loadRequestData`). See [Revocation And Status Checking](#revocation-and-status-checking).
 * Settings has a switch, "Allow document requests from apps and websites (DC API)", which is on by default and shown
@@ -1095,6 +1108,9 @@ Production validation:
 * Confirm the document is registered with the system.
 * Trigger a web presentment request.
 * Confirm the extension appears and can authorize or deny the request.
+* Close the wallet, turn "Allow on Websites" off and back on in iOS Settings, and repeat the request.
+  Verify the document appears without reopening the wallet. With the wallet's own DC API switch off, repeat
+  the iOS toggle and verify the document stays unavailable.
 * Delete the document and confirm its registration is removed; revoke or suspend it and confirm that its registration is withdrawn and that the extension declines a request for it, or, while other documents of its type are held, offers only those.
 
 ## Trust Store
@@ -1873,8 +1889,8 @@ How the reference app handles a wallet link (`DeepLinkController.handleDeepLinkA
   with the transaction-code error (`DocumentOfferInteractor.processOfferRequest`).
 * Each presentation screen works on the session its route carries (`PresentationInteractorImpl`,
   `ProximityInteractorImpl`); a session started later cannot take its place.
-* Back on a request screen ends that presentation only: a remote request sends the decline, and a proximity
-  request stops its Bluetooth session, so the reader can no longer read from the wallet
+* Back on a request screen ends that presentation only. It declines a remote request if the wallet has
+  yet to attempt an answer. For proximity, it stops the Bluetooth session, so the reader can no longer read from the wallet
   (`BaseRequestViewModel.declineRequest()`).
 * The verifier's `redirect_uri` after a presentation is never treated as a wallet link: the success screen
   opens it in the browser only if it is an `https` link with a host (`URL.openInBrowser(using:)`,
@@ -2392,7 +2408,7 @@ Production decisions:
 | --- | --- |
 | PIN length | Define minimum length and whether numeric-only is acceptable. |
 | PIN lockout policy | Defaults to 3 attempts then escalating lockouts of 30s, 90s, 5m (then 5m repeats). Tune via `AuthenticationConfig.maxFailedPinAttempts` and `pinLockoutDurations`. Decide whether the final tier should escalate further (wipe, support flow, device-credential step-up). See [PIN Throttle And Lockout](#pin-throttle-and-lockout). |
-| Session lock | The wallet locks after 60 seconds in the background or 5 minutes without interaction, on every screen; during an issuance, presentation or signing the background limit is 10 minutes, and while another screen (the RQES SDK's, the issuer's sign-in) covers the wallet the idle timeout pauses and 10 minutes covered requires login when the wallet's screen returns. An issuer's sign-in still open after 10 minutes locks the wallet. A lock dismisses what is presented, ends the covered state of the RQES SDK's or the sign-in screens and returns to login; after login the user starts again from the dashboard. A lock also ends a running presentation: a proximity session stops its Bluetooth transfer and advertising (`WalletKitController.stopPresentation()`), and so does a wallet link that returns the user to the dashboard. The proximity QR screen is the exception to the 10-minute limit: leaving the app there once its code is shown stops the session and closes the screen. Tune the timeouts in `AuthenticationConfig` and the screens in `ConfigUiLogic.protectedFlowRouteKeys`; see CONFIGURATION [Session lock configuration](CONFIGURATION.md#session-lock-configuration). The rules are the Android wallet's, except that on iOS the issuer's sign-in pauses the idle timeout: it shows inside the wallet's own scene. |
+| Session lock | The wallet locks after 60 seconds in the background or 5 minutes without interaction, on every screen; during an issuance, presentation or signing the background limit is 10 minutes, and while another screen (the RQES SDK's, the issuer's sign-in) covers the wallet the idle timeout pauses and 10 minutes covered requires login when the wallet's screen returns. An issuer's sign-in still open after 10 minutes locks the wallet. A lock dismisses what is presented, ends the covered state of the RQES SDK's or the sign-in screens and returns to login; after login the user starts again from the dashboard. A lock or a wallet link that returns the user to the dashboard ends an active presentation (`WalletKitController.stopPresentation()`). For remote presentation, the cleared coordinator refuses further sends. For proximity, Bluetooth transfer and advertising stop. The proximity QR screen is the exception to the 10-minute limit: leaving the app there once its code is shown stops the session and closes the screen. Tune the timeouts in `AuthenticationConfig` and the screens in `ConfigUiLogic.protectedFlowRouteKeys`; see CONFIGURATION [Session lock configuration](CONFIGURATION.md#session-lock-configuration). The rules are the Android wallet's, except that on iOS the issuer's sign-in pauses the idle timeout: it shows inside the wallet's own scene. |
 | Biometric opt-in | Decide whether biometrics are optional or required for specific operations. |
 | Biometric unlock switch | Turning biometric unlock on in Settings first asks for the wallet PIN (the PIN-or-biometric screen, as the factory reset does), then for Face ID or Touch ID; turning it off accepts the PIN or a biometric. Someone holding the unlocked phone who has enrolled a new biometric therefore cannot turn it on, as on Android. Keep the PIN step if you change the Settings screen. |
 | Device credential fallback | Decide whether passcode fallback is allowed. |
@@ -2995,6 +3011,8 @@ Before release candidate approval, test:
 * A request with transaction data: every entry is shown before Share; one that cannot be shown in full is declined.
 * A `multiple: true` request with two or more matches: none ticked, Share disabled until one is; only the ticked
   documents reach the verifier and the success screen; a blocked match is left out.
+* A remote send that fails before reaching the verifier: restore connectivity and tap "Try again". The
+  verifier receives the response prepared at consent once, and "Done" opens its HTTPS redirect if supplied.
 * A response that fails to send, then Back on the request screen: the verifier gets no second answer, and the history
   keeps the first result.
 * Biometric enablement (asks for the PIN first) and disablement (PIN or biometric); Back from the check changes
@@ -3035,13 +3053,15 @@ Before release candidate approval, test:
   the code becomes ready. Control Center over the QR screen keeps the session and the screen (with
   `hideContentWhileCaptured` true, behind the cover). Leaving the app from the request screen keeps the session
   (10-minute limit).
+* Proximity: if the wallet reports a Bluetooth send failure, the error offers only Close. Close ends
+  the session and returns to the screen where proximity started. The user can then start a new presentation.
 * Proximity: the reader ends the Bluetooth session before the user answers: the request screen goes back and the
   presentation ends. A lock, or a wallet link that returns to the dashboard, ends the session and stops the
   advertising.
 * Proximity: Back on the request screen stops the Bluetooth session; the reader sees the session end, and a new
   presentation needs a new QR code.
-* Proximity reader without, or with a failing, reader certificate: the warning, no badge, Share
-  disabled until acknowledged.
+* Proximity reader with no reader authentication: the warning, no badge, Share disabled until
+  acknowledged. Failed reader authentication blocks the presentation under the reference configuration.
 * Relayed proximity engagement where feasible.
 * Identity Document Provider extension presentment on supported iOS versions, with the PIN or
   biometric check before the request is shown and again on Accept; the response carries only the documents and

@@ -124,7 +124,8 @@ replace before launch.
 - Any device that supports iOS 17.0
 - Presentation to apps and websites through the Digital Credentials API needs iOS 26.0 or later. To stop apps and
   websites from requesting the wallet's documents, turn off "Allow document requests from apps and websites
-  (DC API)" in Settings.
+  (DC API)" in the wallet's Settings. Re-enabling the wallet as a document provider in iOS Settings refreshes its
+  registrations while the wallet is closed. The in-wallet setting still controls whether documents are offered.
 
 ### Prerequisites
 
@@ -212,9 +213,10 @@ To delete a document, navigate to the 'Documents' tab within the 'Dashboard' scr
 8. Tap "Share". If a document you share includes your portrait, confirm that you want to share it.
 9. Enter the PIN you set up during the initial steps, or use Face ID or Touch ID if you turned it on
    in Settings. If the biometric check fails, enter the PIN.
+   If sending fails, tap "Try again" to resend the same response, or go back to the request.
 10. Upon successful submission, tap "Done".
-11. A browser will open, confirming that the Verifier has accepted your request.
-12. Return to the app. The flow is now complete.
+11. If the Verifier supplied an HTTPS redirect, the wallet opens it in your browser. Check the
+    result there, then return to the wallet.
 
 ### Proximity flow
 
@@ -240,6 +242,8 @@ To delete a document, navigate to the 'Documents' tab within the 'Dashboard' scr
 8. Tap "Share". While your portrait is selected, confirm that you want to share it.
 9. Enter the PIN you set up during the initial steps, or use Face ID or Touch ID if you turned it on
    in Settings. If the biometric check fails, enter the PIN.
+   If the wallet reports a Bluetooth send failure, close the error to end the session and
+   return to the screen you started from. Start a new presentation to share again.
 10. Upon successful authentication, tap "Done".
 11. The Verifier will receive the data you chose to share.
 12. You will return to the "Home" tab of the "Dashboard" screen. The flow is now complete.

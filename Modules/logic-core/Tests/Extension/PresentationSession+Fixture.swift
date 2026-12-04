@@ -42,11 +42,17 @@ extension PresentationSession {
     var flow: EudiWalletKit.FlowType
 
     func sendResponse(userAccepted: Bool, itemsToSend: EudiWalletKit.RequestItems, deviceNameSpacesToSend: MdocDataTransfer18013.RequestDeviceNameSpaces?, authenticationContext: ThreadSafeAuthContext, onSuccess: (@Sendable (URL?) -> Void)?) async throws {
+      let redirect = responseRedirect()
+      if reportsResponseSent || redirect != nil {
+        onSuccess?(redirect)
+      }
       try onSend?(userAccepted)
     }
 
     private let onStop: (@Sendable (Bool) -> Void)?
     private let onSend: (@Sendable (Bool) throws -> Void)?
+    private let responseRedirect: @Sendable () -> URL?
+    private let reportsResponseSent: Bool
     let isReaderDisconnected: Bool
 
     init(
@@ -54,12 +60,16 @@ extension PresentationSession {
       flow: EudiWalletKit.FlowType,
       onStop: (@Sendable (Bool) -> Void)?,
       onSend: (@Sendable (Bool) throws -> Void)? = nil,
+      responseRedirect: @escaping @Sendable () -> URL? = { nil },
+      reportsResponseSent: Bool = false,
       isReaderDisconnected: Bool
     ) {
       self.transactionLog = transactionLog
       self.flow = flow
       self.onStop = onStop
       self.onSend = onSend
+      self.responseRedirect = responseRedirect
+      self.reportsResponseSent = reportsResponseSent
       self.isReaderDisconnected = isReaderDisconnected
     }
 
@@ -108,14 +118,20 @@ extension PresentationSession {
   }
 
   /// A presentation session over a stub service that reports each answer it is asked to send (true for a response,
-  /// false for a decline) to `onSend`, which may throw to make the send fail.
-  static func answeringFixture(onSend: @escaping @Sendable (Bool) throws -> Void) -> PresentationSession {
+  /// false for a decline) to `onSend`, which may throw. A redirect or `reportsResponseSent` delivers success first.
+  static func answeringFixture(
+    responseRedirect: @escaping @Sendable () -> URL? = { nil },
+    reportsResponseSent: Bool = false,
+    onSend: @escaping @Sendable (Bool) throws -> Void
+  ) -> PresentationSession {
     PresentationSession(
       presentationService: StubPresentationService(
         transactionLog: fixtureTransactionLog,
         flow: .other,
         onStop: nil,
         onSend: onSend,
+        responseRedirect: responseRedirect,
+        reportsResponseSent: reportsResponseSent,
         isReaderDisconnected: false
       ),
       storageManager: .init(storageService: fixtureStorageService),
