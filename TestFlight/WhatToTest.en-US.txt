@@ -1,3 +1,4 @@
+- Release 1.0.0
 - OpenID4VP untrusted verifier cert.
 - Transaction logs
 - WRPRC integration
