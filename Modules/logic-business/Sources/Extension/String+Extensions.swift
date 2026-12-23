@@ -99,23 +99,6 @@ public extension String {
   }
 }
 
-public extension String {
-  func equals(_ valueToMatch: String, ignoreCase: Bool = false) -> Bool {
-    if ignoreCase {
-      return self.caseInsensitiveCompare(valueToMatch) == .orderedSame
-    } else {
-      return self == valueToMatch
-    }
-  }
-
-  func match(_ regex: String) -> [[String]] {
-    let nsString = self as NSString
-    return (try? NSRegularExpression(pattern: regex, options: []))?.matches(in: self, options: [], range: NSRange(location: 0, length: nsString.length)).map { match in
-      (0..<match.numberOfRanges).map { match.range(at: $0).location == NSNotFound ? "" : nsString.substring(with: match.range(at: $0)) }
-    } ?? []
-  }
-}
-
 public extension String? {
   var orEmpty: String {
     guard let self = self else {
@@ -207,5 +190,17 @@ public extension String {
     } else {
       nil
     }
+  }
+}
+
+public extension String {
+
+  /// The language of this language tag, without its region or script and lowercased: `en` for `en`, `en-US`,
+  /// `en_US` and `EN-us`, `zh` for `zh-Hant-TW`. `nil` when the tag names no language.
+  ///
+  /// `Locale` does the parsing, as wallet-kit's own lookup does, so a tag written with either separator and in any
+  /// case reaches the same language.
+  var languageCode: String? {
+    Locale(identifier: self).language.languageCode?.identifier
   }
 }

@@ -24,6 +24,7 @@ final class TestReIssuanceWorkManager: EudiTest {
   var walletKitConfig: MockWalletKitConfig!
   var workManager: ReIssuanceWorkManagerImpl!
   var revocationWorkManager: MockRevocationWorkManager!
+  var reachabilityController: MockReachabilityController!
 
   override func setUp() {
     walletKitController = MockWalletKitController()
@@ -41,10 +42,15 @@ final class TestReIssuanceWorkManager: EudiTest {
     stub(revocationWorkManager) { mock in
       when(mock.checkAfterReIssue(of: any())).thenDoNothing()
     }
+    reachabilityController = MockReachabilityController()
+    stub(reachabilityController) { mock in
+      when(mock.getNetworkAvailability()).thenReturn(.available)
+    }
     workManager = ReIssuanceWorkManagerImpl(
       configLogic: walletKitConfig,
       walletKitController: walletKitController,
-      revocationWorkManager: revocationWorkManager
+      revocationWorkManager: revocationWorkManager,
+      reachabilityController: reachabilityController
     )
     stub(walletKitController) { mock in
       when(mock.getDocumentCredentialOptions(with: any())).thenReturn(nil)
@@ -59,6 +65,7 @@ final class TestReIssuanceWorkManager: EudiTest {
     walletKitConfig = nil
     workManager = nil
     revocationWorkManager = nil
+    reachabilityController = nil
   }
 
   func testCheckReIssuance_WhenDocumentsAreRevokedSuspendedOrUnrecognised_ThenOnlyTheOthersAreReIssued() async throws {
@@ -121,6 +128,90 @@ final class TestReIssuanceWorkManager: EudiTest {
     verify(walletKitController, never()).reIssueDocument(identifier: any(), isBackgroundOperation: any())
   }
 
+  func testCheckReIssuance_WhenTheDeviceIsOffline_ThenReIssuesNothingAndKeepsTheFailureRecords() async throws {
+    // Given
+    stub(reachabilityController) { mock in
+      when(mock.getNetworkAvailability()).thenReturn(.unavailable)
+    }
+    stub(walletKitController) { mock in
+      when(mock.fetchRevokedDocumentStatuses()).thenReturn([:])
+      when(mock.fetchIssuedDocuments()).thenReturn([StubDocument.make(id: "d")])
+    }
+
+    // When
+    try await workManager.checkReIssuance()
+
+    // Then
+    verify(walletKitController, never()).reIssueDocument(identifier: any(), isBackgroundOperation: any())
+    verify(walletKitController, never()).storeFailedReIssuedDocuments(ids: any())
+    verify(walletKitController, never()).removeAllFailedReIssuedDocuments()
+  }
+
+  func testCheckReIssuance_WhenDocumentsHaveNoExpiryDate_ThenOnlyTheOneWithoutCredentialsIsReIssued() async throws {
+    // Given
+    let documents = [
+      StubDocument.make(id: "unlimited", validUntil: nil),
+      StubDocument.make(
+        id: "unused",
+        validUntil: nil,
+        credentialsUsageCounts: try CredentialsUsageCounts(total: 1, remaining: 1)
+      ),
+      StubDocument.make(
+        id: "exhausted",
+        validUntil: nil,
+        credentialsUsageCounts: try CredentialsUsageCounts(total: 1, remaining: 0)
+      )
+    ]
+    stub(walletKitController) { mock in
+      when(mock.fetchRevokedDocumentStatuses()).thenReturn([:])
+      when(mock.fetchIssuedDocuments()).thenReturn(documents)
+    }
+
+    // When
+    try await workManager.checkReIssuance()
+
+    // Then
+    verify(walletKitController).reIssueDocument(identifier: equal(to: "exhausted"), isBackgroundOperation: equal(to: true))
+    verify(walletKitController).reIssueDocument(identifier: any(), isBackgroundOperation: any())
+  }
+
+  func testCheckReIssuance_WhenDocumentsHaveAnExpiryDate_ThenOnlyTheOneThatExpiresSoonIsReIssued() async throws {
+    // Given
+    stub(walletKitController) { mock in
+      when(mock.fetchRevokedDocumentStatuses()).thenReturn([:])
+      when(mock.fetchIssuedDocuments()).thenReturn([
+        StubDocument.make(id: "expired", validUntil: .distantPast),
+        StubDocument.make(id: "valid", validUntil: .distantFuture)
+      ])
+    }
+
+    // When
+    try await workManager.checkReIssuance()
+
+    // Then
+    verify(walletKitController).reIssueDocument(identifier: equal(to: "expired"), isBackgroundOperation: equal(to: true))
+    verify(walletKitController).reIssueDocument(identifier: any(), isBackgroundOperation: any())
+  }
+
+  func testCheckReIssuance_WhenNoTriggerIsSet_ThenReIssuesADocumentWithADayLeft() async throws {
+    // Given
+    let documents = [
+      StubDocument.make(id: "due", validUntil: Date().addingTimeInterval(23 * 60 * 60)),
+      StubDocument.make(id: "later", validUntil: Date().addingTimeInterval(25 * 60 * 60))
+    ]
+    stub(walletKitController) { mock in
+      when(mock.fetchRevokedDocumentStatuses()).thenReturn([:])
+      when(mock.fetchIssuedDocuments()).thenReturn(documents)
+    }
+
+    // When
+    try await workManager.checkReIssuance()
+
+    // Then
+    verify(walletKitController).reIssueDocument(identifier: equal(to: "due"), isBackgroundOperation: equal(to: true))
+    verify(walletKitController).reIssueDocument(identifier: any(), isBackgroundOperation: any())
+  }
+
   func testCheckReIssuance_WhenTheRevocationRecordsCannotBeRead_ThenReIssuesNothing() async {
     // Given
     stub(walletKitController) { mock in
@@ -165,6 +256,7 @@ final class TestReIssuanceWorkManager: EudiTest {
       configLogic: walletKitConfig,
       walletKitController: walletKitController,
       revocationWorkManager: revocationWorkManager,
+      reachabilityController: reachabilityController,
       checkRunner: runner
     )
     let gate = AsyncGate()

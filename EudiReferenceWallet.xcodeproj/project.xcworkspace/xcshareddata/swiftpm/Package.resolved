@@ -1,5 +1,5 @@
 {
-  "originHash" : "cbc408e4d830696fcbbb3183523a550289359ba09a2919c5b6e4f79581f6d74c",
+  "originHash" : "538e8d12eb28ad6025d7fa0536243794afc531936fe59188430bbe817f1aad75",
   "pins" : [
     {
       "identity" : "activityindicatorview",
@@ -53,14 +53,6 @@
       "state" : {
         "revision" : "7c7b1be2f6714ce03833879b0aab4b20293c0207",
         "version" : "1.24.0"
-      }
-    },
-    {
-      "identity" : "bluetoothkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/rhummelmose/BluetoothKit.git",
-      "state" : {
-        "revision" : "d6ab93cb3f98d9c4033bd37413d9fe90a4647cb4"
       }
     },
     {
@@ -140,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift.git",
       "state" : {
-        "revision" : "80393edffa752f2fad7bfe3d7caeecabca7cffaa",
-        "version" : "1.0.0"
+        "revision" : "b10d9da7e9d5ba0c35a969a32a38a9ba48d9acc5",
+        "version" : "1.0.2"
       }
     },
     {
@@ -194,8 +186,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit.git",
       "state" : {
-        "revision" : "d403d1842f9cad84de871a051274d545439165b4",
-        "version" : "1.4.1"
+        "revision" : "a61e2cfad2aa1c5c1b12953268e38bea27fcf09c",
+        "version" : "1.5.2"
       }
     },
     {
@@ -221,8 +213,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-sdjwt-swift.git",
       "state" : {
-        "revision" : "af032247bff8fef17a565e869d6276598b1e7485",
-        "version" : "1.0.0"
+        "revision" : "03f387a45ca89613b38aae798d2604cd3485893f",
+        "version" : "1.0.1"
       }
     },
     {
@@ -268,24 +260,6 @@
       "state" : {
         "revision" : "3bfd2737b700b9a36565a8c94f4ad2b050a5e574",
         "version" : "1.0.1"
-      }
-    },
-    {
-      "identity" : "peppermint",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/nsagora/peppermint",
-      "state" : {
-        "revision" : "9e3db637fbf8041c23a1b7f71e4ef16ac54f833f",
-        "version" : "1.2.0"
-      }
-    },
-    {
-      "identity" : "phonenumberkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/PhoneNumberKit/PhoneNumberKit",
-      "state" : {
-        "revision" : "e0eaae6fff43e215888d3ff39aec5c76b9353813",
-        "version" : "5.1.0"
       }
     },
     {

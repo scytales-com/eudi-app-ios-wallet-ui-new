@@ -60,6 +60,8 @@ final class LocalizableManager: LocalizableManagerType {
       bundle.localizedString(forKey: "biometry_not_recognized_error")
     case .biometryNotSupportedError:
       bundle.localizedString(forKey: "biometry_not_supported_error")
+    case .biometryLockedOutError:
+      bundle.localizedString(forKey: "biometry_locked_out_error")
     case .invalidQuickPin:
       bundle.localizedString(forKey: "invalid_quick_pin")
     case .pinNotFoundError:
@@ -534,6 +536,12 @@ final class LocalizableManager: LocalizableManagerType {
       bundle.localizedString(forKey: "reset_wallet_progress_title")
     case .resetWalletProgressMessage:
       bundle.localizedString(forKey: "reset_wallet_progress_message")
+    case .recordsUnavailableTitle:
+      bundle.localizedString(forKey: "records_unavailable_title")
+    case .recordsUnavailableMessage:
+      bundle.localizedString(forKey: "records_unavailable_message")
+    case .recordsUnavailableDeleteButton:
+      bundle.localizedString(forKey: "records_unavailable_delete_button")
     case .screenCaptureCoverTitle:
       bundle.localizedString(forKey: "screen_capture_cover_title")
     case .screenCaptureCoverMessage:
@@ -668,6 +676,10 @@ final class LocalizableManager: LocalizableManagerType {
       bundle.localizedStringWithArguments(forKey: "document_details_expired_on", arguments: args)
     case .documentDetailsIssuedOn(let args):
       bundle.localizedStringWithArguments(forKey: "document_details_issued_on", arguments: args)
+    case .documentDetailsBooleanItemTrueReadableValue:
+      bundle.localizedString(forKey: "document_details_boolean_item_true_readable_value")
+    case .documentDetailsBooleanItemFalseReadableValue:
+      bundle.localizedString(forKey: "document_details_boolean_item_false_readable_value")
     case .documentDetailsRevokedDocument:
       bundle.localizedString(forKey: "document_details_revoked_document")
     case .documentDetailsSuspendedDocument:
@@ -846,6 +858,8 @@ final class LocalizableManager: LocalizableManagerType {
       bundle.localizedStringWithArguments(forKey: "transaction_details_report_email_subject", arguments: args)
     case .transactionDetailsReportEmailBody(let args):
       bundle.localizedStringWithArguments(forKey: "transaction_details_report_email_body", arguments: args)
+    case .transactionDetailsReportEmailIntermediary(let args):
+      bundle.localizedStringWithArguments(forKey: "transaction_details_report_email_intermediary", arguments: args)
     case .hideDetails:
       bundle.localizedString(forKey: "hide_details")
     case .transactionDetailsRelyingPartyLabel:

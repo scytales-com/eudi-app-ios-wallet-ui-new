@@ -51,6 +51,7 @@ final class TestStartupInteractor: EudiTest {
     stubKeyChainClear()
     stubWalletKiControllerClearAllDocuments()
     stubTrustMarkIntroductionCompleted()
+    stubOpenRecords()
   }
   
   override func tearDown() {
@@ -361,6 +362,81 @@ final class TestStartupInteractor: EudiTest {
     verify(walletKitController, never()).loadDocuments()
     verify(walletKitController, never()).fetchAllDocuments()
   }
+
+  func testInitialize_WhenTheRecordsCannotBeOpened_ThenStopsBeforeLogin() async {
+    // Given
+    stubHasStoredDocuments(true)
+    stubHasPin(with: true)
+    stubRunAtLeastOnce()
+    stub(walletKitController) { mock in
+      when(mock.openRecords()).thenThrow(WalletCoreError.unableFetchDocument)
+    }
+
+    // When
+    let state = await interactor.initialize(with: .zero)
+
+    // Then
+    guard case .recordsUnavailable = state else {
+      return XCTFail("Wrong state \(state)")
+    }
+    verify(quickPinInteractor, never()).hasPin()
+    verify(walletKitController, never()).replaceUnreadableRecords()
+  }
+
+  func testInitialize_WhenTheChecksTakeTime_ThenTheyRunDuringTheSplashAnimation() async {
+    // Given
+    walletKitController = SlowWalletKitController()
+    interactor = StartupInteractorImpl(
+      walletKitController: walletKitController,
+      quickPinInteractor: quickPinInteractor,
+      keyChainController: keyChainController,
+      prefsController: prefsController,
+      configLogic: configLogic
+    )
+    stubOpenRecords()
+    stubHasPin(with: true)
+    stubRunAtLeastOnce()
+
+    // When
+    let duration = await ContinuousClock().measure {
+      _ = await interactor.initialize(with: 1)
+    }
+
+    // Then
+    XCTAssertGreaterThanOrEqual(duration, .seconds(1))
+    XCTAssertLessThan(duration, .seconds(1.9))
+  }
+
+  func testInitialize_WhenTheChecksEndEarly_ThenStillWaitsForTheSplashAnimation() async {
+    // Given
+    stubRunAtLeastOnce()
+    stub(walletKitController) { mock in
+      when(mock.openRecords()).thenThrow(WalletCoreError.unableFetchDocument)
+    }
+
+    // When
+    let duration = await ContinuousClock().measure {
+      _ = await interactor.initialize(with: 0.5)
+    }
+
+    // Then
+    XCTAssertGreaterThanOrEqual(duration, .seconds(0.5))
+  }
+
+  func testDeleteUnreadableRecords_WhenTheUserAgreed_ThenReplacesOnlyTheRecords() async {
+    // Given
+    stub(walletKitController) { mock in
+      when(mock.replaceUnreadableRecords()).thenDoNothing()
+    }
+
+    // When
+    await interactor.deleteUnreadableRecords()
+
+    // Then
+    verify(walletKitController).replaceUnreadableRecords()
+    verify(walletKitController, never()).clearAllDocuments()
+    verify(keyChainController, never()).clear()
+  }
 }
 
 private extension TestStartupInteractor {
@@ -394,6 +470,12 @@ private extension TestStartupInteractor {
   func stubDocumentsCheckFailure() {
     stub(walletKitController) { mock in
       when(mock.hasStoredDocuments()).thenThrow(Self.documentsCheckError)
+    }
+  }
+
+  func stubOpenRecords() {
+    stub(walletKitController) { mock in
+      when(mock.openRecords()).thenDoNothing()
     }
   }
 
@@ -476,5 +558,13 @@ private extension TestStartupInteractor {
     verify(prefsController, times(count)).setValue(any(), forKey: Prefs.Key.runAtLeastOnce)
     verify(keyChainController, times(count)).clear()
     verify(walletKitController, times(count)).clearAllDocuments()
+  }
+}
+
+private final class SlowWalletKitController: MockWalletKitController, @unchecked Sendable {
+
+  override func hasStoredDocuments() async throws -> Bool {
+    try await Task.sleep(seconds: 1)
+    return true
   }
 }

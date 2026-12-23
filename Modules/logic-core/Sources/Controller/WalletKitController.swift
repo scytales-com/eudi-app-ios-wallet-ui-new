@@ -103,10 +103,18 @@ public protocol WalletKitController: Sendable {
   func removeBookmarkedDocument(with id: String) async throws
 
   func fetchTransactionLog(with id: String) async throws -> TransactionLogDomain
+  /// The transaction history. An empty store gives an empty result; a failed read throws.
   func fetchTransactionLogs() async throws -> [TransactionLogDomain]
+  /// Opens the store of the wallet's own records: the transaction history, the bookmarks, and the revocation, status
+  /// refresh, re-issuance and deferred request records. Throws when it cannot be opened.
+  func openRecords() async throws
+  /// Replaces a store that cannot be opened with an empty one. Nothing else is deleted, and a store that opens after
+  /// all keeps its records.
+  func replaceUnreadableRecords() async throws
   /// Deletes the wallet's own records for the factory reset: the transaction history first, then the bookmarks,
   /// the revocation records, the re-issuance failures and the status refresh failures; then erases the store, so
-  /// no deleted row stays readable on disk.
+  /// no deleted row stays readable on disk. A record that cannot be deleted from a damaged store does not stop the
+  /// reset: it goes with the store. Throws when the store cannot be erased.
   func deleteAllRecords() async throws
   /// Changes whenever the transaction history is written or deleted, so a reader can tell whether it changed.
   func fetchTransactionLogRevision() async -> String
@@ -121,8 +129,9 @@ public protocol WalletKitController: Sendable {
   /// Stores or replaces the revocation record of each document, and takes the documents out of the Digital
   /// Credential API registrations.
   func storeRevokedDocuments(with statuses: [String: DocumentRevocationStatus]) async throws
-  /// Removes a document's revocation record, and offers it through the Digital Credential API again.
-  func removeRevokedDocument(with id: String) async throws
+  /// Removes the revocation record of each document, and offers the documents through the Digital Credential API
+  /// again.
+  func removeRevokedDocuments(with ids: [String]) async throws
   /// The revocation record of one document, or `nil` if it has none.
   func getDocumentRevocationStatus(with id: String) async -> DocumentRevocationStatus?
 
@@ -209,6 +218,9 @@ final actor WalletKitControllerImpl: WalletKitController {
   /// The OpenID4VP configuration built at launch, so every remote presentation applies the registration-check setting
   /// read then, as the app's own decisions do (`isRegistrationChecked`), until the app restarts.
   private let openID4VpConfig: OpenId4VpConfiguration
+  /// The issuers WalletKit was configured with at launch, for what every offer and every list of documents asks. Each
+  /// reading of the configuration loads its certificates again.
+  private let issuersConfig: [String: VciConfig]
   /// The app's HTTP session, the one WalletKit also uses, through which the app fetches an offer passed by reference.
   private let urlSession: URLSession
   /// The link WalletKit got for each offer resolved, by the link the wallet received, so the issuance that follows
@@ -256,6 +268,8 @@ final actor WalletKitControllerImpl: WalletKitController {
     self.isRegistrationChecked = walletKitConfig.validateIssuerRegistrationCertificate
     let openID4VpConfig = walletKitConfig.vpConfig
     self.openID4VpConfig = openID4VpConfig
+    let issuersConfig = walletKitConfig.issuersConfig
+    self.issuersConfig = issuersConfig
     self.urlSession = networkSessionProvider.urlSession
 
     let documentStorageService = KeyChainStorageService(
@@ -264,27 +278,27 @@ final actor WalletKitControllerImpl: WalletKitController {
     )
     self.documentStorageService = documentStorageService
 
-    guard let walletKit = try? EudiWallet(
-      eudiWalletConfig: EudiWalletConfiguration(
-        serviceName: configLogic.keyChainConfig.documentStorageServiceName,
-        accessGroup: configLogic.keyChainConfig.keychainAccessGroup,
-        userAuthenticationRequired: walletKitConfig.userAuthenticationRequired,
-        deviceAuthMethod: .deviceSignature,
-        uiCulture: Locale.current.systemLanguageCode,
-        logFileName: walletKitConfig.logFileName
-      ),
-      trustConfig: walletKitConfig.trustConfiguration,
-      storageService: documentStorageService,
-      openID4VpConfig: openID4VpConfig,
-      openID4VciConfigurations: walletKitConfig.issuersConfig.mapValues { $0.config },
-      networking: networkSessionProvider.urlSession,
-      transactionLogger: walletKitConfig.transactionLogger,
-      trustMarkSource: walletKitConfig.trustMarkSource
-    ) else {
-      fatalError("Unable to Initialize WalletKit")
+    do {
+      wallet = try EudiWallet(
+        eudiWalletConfig: EudiWalletConfiguration(
+          serviceName: configLogic.keyChainConfig.documentStorageServiceName,
+          accessGroup: configLogic.keyChainConfig.keychainAccessGroup,
+          userAuthenticationRequired: walletKitConfig.userAuthenticationRequired,
+          deviceAuthMethod: .deviceSignature,
+          uiCulture: Locale.current.systemLanguageCode,
+          logFileName: walletKitConfig.logFileName
+        ),
+        trustConfig: walletKitConfig.trustConfiguration,
+        storageService: documentStorageService,
+        openID4VpConfig: openID4VpConfig,
+        openID4VciConfigurations: issuersConfig.mapValues { $0.config },
+        networking: networkSessionProvider.urlSession,
+        transactionLogger: walletKitConfig.transactionLogger,
+        trustMarkSource: walletKitConfig.trustMarkSource
+      )
+    } catch {
+      fatalError("Unable to Initialize WalletKit: \(error)")
     }
-
-    wallet = walletKit
   }
 
   /// Resolves the offer behind `offerUri` only if the offer itself names a configured issuer as its
@@ -350,7 +364,7 @@ final actor WalletKitControllerImpl: WalletKitController {
 
   /// The `credential_issuer` of every configured issuer.
   private var configuredIssuers: [String] {
-    walletKitConfig.issuersConfig.values.compactMap(\.config.credentialIssuerURL)
+    issuersConfig.values.compactMap(\.config.credentialIssuerURL)
   }
 
   private func resolveCredentialOptions(
@@ -493,10 +507,7 @@ final actor WalletKitControllerImpl: WalletKitController {
     await self.stopPresentation()
     await wallet.wrpRegistrationValidator.resetValidations()
     let session = await wallet.beginPresentation(flow: .ble)
-    let proximitySessionCoordinator = DIGraph.shared.resolver.force(
-      ProximitySessionCoordinator.self,
-      argument: session
-    )
+    let proximitySessionCoordinator = await makeProximitySessionCoordinator(with: session)
     await self.sessionCoordinatorHolder.setActiveProximityCoordinator(proximitySessionCoordinator)
     return proximitySessionCoordinator
   }
@@ -551,10 +562,8 @@ final actor WalletKitControllerImpl: WalletKitController {
     wallet.storage.getDocumentModel(id: id)
   }
 
-  func fetchDocuments(with ids: [String]) async -> [any DocClaimsDecodable] {
-    let documents = fetchIssuedDocuments().filter { ids.contains($0.id) }
-    await reconcileRegistrations()
-    return documents
+  func fetchDocuments(with ids: [String]) -> [any DocClaimsDecodable] {
+    fetchIssuedDocuments().filter { ids.contains($0.id) }
   }
 
   func issueDocuments(
@@ -908,6 +917,7 @@ final actor WalletKitControllerImpl: WalletKitController {
   func getScopedDocuments() async -> ScopedDocumentsResult {
 
     let issuersConfig = walletKitConfig.issuersConfig
+    let uiCulture = Locale.current.systemLanguageCode
 
     return await withTaskGroup(of: Result<[ScopedDocument], Error>.self) { group in
       for (issuerName, orderedVciConfig) in issuersConfig {
@@ -920,7 +930,7 @@ final actor WalletKitControllerImpl: WalletKitController {
                 case .msoMdoc(let config):
                   let id = DocumentTypeIdentifier(rawValue: config.docType)
                   return ScopedDocument(
-                    name: config.credentialMetadata?.display.getName(fallback: credential.key.value) ?? credential.key.value,
+                    name: config.credentialMetadata?.display.getName(uiCulture: uiCulture, fallback: credential.key.value) ?? credential.key.value,
                     issuer: metadata.credentialIssuerIdentifier.url.host.ifNilOrEmpty { issuerName },
                     order: orderedVciConfig.order,
                     configId: credential.key.value,
@@ -932,7 +942,7 @@ final actor WalletKitControllerImpl: WalletKitController {
                   guard let vct = config.vct else { return nil }
                   let id = DocumentTypeIdentifier(rawValue: vct)
                   return ScopedDocument(
-                    name: config.credentialMetadata?.display.getName(fallback: credential.key.value) ?? credential.key.value,
+                    name: config.credentialMetadata?.display.getName(uiCulture: uiCulture, fallback: credential.key.value) ?? credential.key.value,
                     issuer: metadata.credentialIssuerIdentifier.url.host.ifNilOrEmpty { issuerName },
                     order: orderedVciConfig.order,
                     configId: credential.key.value,
@@ -1125,13 +1135,21 @@ final actor WalletKitControllerImpl: WalletKitController {
     return log
   }
 
+  func openRecords() async throws {
+    try await storageEraseController.openStore()
+  }
+
+  func replaceUnreadableRecords() async throws {
+    try await storageEraseController.replaceUnreadableStore()
+  }
+
   func deleteAllRecords() async throws {
-    try await transactionLogStorageController.deleteAll()
-    try await bookmarkStorageController.deleteAll()
-    try await revokedDocumentStorageController.deleteAll()
-    try await failedReIssuedDocStorageController.deleteAll()
-    try await statusRefreshFailureStorageController.deleteAll()
-    try await deferredIssuanceStorageController.deleteAll()
+    try? await transactionLogStorageController.deleteAll()
+    try? await bookmarkStorageController.deleteAll()
+    try? await revokedDocumentStorageController.deleteAll()
+    try? await failedReIssuedDocStorageController.deleteAll()
+    try? await statusRefreshFailureStorageController.deleteAll()
+    try? await deferredIssuanceStorageController.deleteAll()
     try await storageEraseController.eraseStore()
   }
 
@@ -1141,7 +1159,7 @@ final actor WalletKitControllerImpl: WalletKitController {
 
   func fetchTransactionLogs() async throws -> [TransactionLogDomain] {
     guard
-      let storedLogs = try? await self.transactionLogStorageController.retrieveAll()
+      let storedLogs = try? await self.transactionLogStorageController.retrieveAllLogs()
     else {
       throw WalletCoreError.unableToFetchTransactionLog
     }
@@ -1227,8 +1245,16 @@ final actor WalletKitControllerImpl: WalletKitController {
     await reconcileRegistrations()
   }
 
-  func removeRevokedDocument(with id: String) async throws {
-    try await revokedDocumentStorageController.delete(id)
+  /// The registrations are brought in line once, also when a record in between could not be removed.
+  func removeRevokedDocuments(with ids: [String]) async throws {
+    do {
+      for id in ids {
+        try await revokedDocumentStorageController.delete(id)
+      }
+    } catch {
+      await reconcileRegistrations()
+      throw error
+    }
     await reconcileRegistrations()
   }
 
@@ -1301,7 +1327,7 @@ extension WalletKitControllerImpl {
   func issuerLogoOrigins() -> IssuerLogoOrigins {
     IssuerLogoOrigins(
       logoOriginsByIssuer: Dictionary(
-        walletKitConfig.issuersConfig.values.compactMap { vciConfig in
+        issuersConfig.values.compactMap { vciConfig in
           vciConfig.config.credentialIssuerURL.map { ($0, vciConfig.logoOrigins) }
         },
         uniquingKeysWith: +
@@ -1315,15 +1341,18 @@ extension WalletKitControllerImpl {
     try? FileManager.default.removeItem(at: url)
   }
 
-  /// Registers the issued CBOR documents for the Digital Credential API, leaving out every document with a
+  /// Registers the issued documents for the Digital Credential API, leaving out every document with a
   /// revocation record (revoked, suspended or unrecognised), as the Android wallet does. When the records cannot be
   /// read, or the user has turned the offering off, nothing is registered.
   /// Each process serializes its passes. After applying a snapshot, it rereads the shared state so a concurrent
   /// update from the app or extension can be applied before the pass finishes.
+  /// The pass has a task of its own: an issuance the user left may have stored a document before it was cancelled.
   func reconcileRegistrations() async {
     guard #available(iOS 26.0, *) else { return }
-    await registrationRunner.run { await self.reconcileRegistrationsOnce() }
-    await registrationRunner.waitUntilIdle()
+    await Task {
+      await registrationRunner.run { await self.reconcileRegistrationsOnce() }
+      await registrationRunner.waitUntilIdle()
+    }.value
   }
 
   private func reconcileRegistrationsOnce() async {
@@ -1343,13 +1372,13 @@ extension WalletKitControllerImpl {
   private func registrationCandidates() async throws -> [RegistrationDescriptor] {
     let documents = try await documentStorageService.loadDocuments(status: .issued) ?? []
     return documents.compactMap { document -> RegistrationDescriptor? in
-      guard document.docDataFormat == .cbor,
-            let model = StorageManager.toCborMdocModel(doc: document, uiCulture: wallet.eudiWalletConfig.uiCulture) else {
+      guard let model = StorageManager.toClaimsModel(doc: document, uiCulture: wallet.eudiWalletConfig.uiCulture) else {
         return nil
       }
       return RegistrationDescriptor(
         documentIdentifier: model.id,
-        mobileDocumentType: model.docType,
+        documentType: model.docType,
+        isSDJWT: document.docDataFormat == .sdjwt,
         invalidationDate: model.validUntil
       )
     }
@@ -1370,11 +1399,18 @@ private extension WalletKitControllerImpl {
     wallet.openID4VpConfig = openID4VpConfig
 
     let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: data))
-    let remoteSessionCoordinator = DIGraph.shared.resolver.force(
-      RemoteSessionCoordinator.self,
-      argument: session
-    )
+    let remoteSessionCoordinator = await makeRemoteSessionCoordinator(with: session)
     await self.sessionCoordinatorHolder.setActiveRemoteCoordinator(remoteSessionCoordinator)
     return remoteSessionCoordinator
+  }
+
+  @MainActor
+  func makeRemoteSessionCoordinator(with session: PresentationSession) -> RemoteSessionCoordinator {
+    DIGraph.shared.resolver.force(RemoteSessionCoordinator.self, argument: session)
+  }
+
+  @MainActor
+  func makeProximitySessionCoordinator(with session: PresentationSession) -> ProximitySessionCoordinator {
+    DIGraph.shared.resolver.force(ProximitySessionCoordinator.self, argument: session)
   }
 }

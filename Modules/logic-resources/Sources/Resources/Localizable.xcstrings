@@ -210,6 +210,17 @@
         }
       }
     },
+    "biometry_locked_out_error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biometrics are locked after too many attempts. Lock your device and unlock it with its passcode to use them again"
+          }
+        }
+      }
+    },
     "biometry_no_face_id_enrolled_error" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -657,6 +668,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "DOCUMENT DATA"
+          }
+        }
+      }
+    },
+    "document_details_boolean_item_false_readable_value" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no"
+          }
+        }
+      }
+    },
+    "document_details_boolean_item_true_readable_value" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yes"
           }
         }
       }
@@ -1754,7 +1787,15 @@
       }
     },
     "no" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
     },
     "no_results" : {
       "extractionState" : "manual",
@@ -2258,6 +2299,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This PIN is too easy to guess. Avoid one digit repeated, sequences such as 123456, and common PINs."
+          }
+        }
+      }
+    },
+    "records_unavailable_delete_button" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete records"
+          }
+        }
+      }
+    },
+    "records_unavailable_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The wallet cannot open the records it keeps on this device. Try again first. If this keeps happening, restart your device and check that it has free storage.\n\nIf nothing helps, you can delete the records. This permanently deletes from this device:\n• your transaction history\n• your favorites and the status of your documents\n\nYour documents and your PIN are kept."
+          }
+        }
+      }
+    },
+    "records_unavailable_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Records cannot be opened"
           }
         }
       }
@@ -4451,6 +4525,17 @@
         }
       }
     },
+    "transaction_details_report_email_intermediary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n\nIntermediary:\n%@"
+          }
+        }
+      }
+    },
     "transaction_details_report_email_subject" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5068,7 +5153,15 @@
       }
     },
     "yes" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

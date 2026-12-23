@@ -429,16 +429,19 @@ struct WalletKitConfigImpl: WalletKitConfig {
       DocumentIssuanceConfig(
         defaultCredentialOptions: CredentialOptions(
           credentialPolicy: .rotateUse,
-          batchSize: 1
+          batchSize: 1,
+          reissueTriggerLifetimeLeft: 24 * 60 * 60
         ),
         documentSpecificCredentialOptions: [
           DocumentTypeIdentifier.mDocPid: CredentialOptions(
             credentialPolicy: .oneTimeUse,
-            batchSize: 10
+            batchSize: 10,
+            reissueTriggerUnused: 2
           ),
           DocumentTypeIdentifier.sdJwtPid: CredentialOptions(
             credentialPolicy: .oneTimeUse,
-            batchSize: 10
+            batchSize: 10,
+            reissueTriggerUnused: 2
           )
         ],
         reIssuanceBackgroundRule: ReIssuanceBackgroundRule(
@@ -449,16 +452,19 @@ struct WalletKitConfigImpl: WalletKitConfig {
       DocumentIssuanceConfig(
         defaultCredentialOptions: CredentialOptions(
           credentialPolicy: .rotateUse,
-          batchSize: 1
+          batchSize: 1,
+          reissueTriggerLifetimeLeft: 24 * 60 * 60
         ),
         documentSpecificCredentialOptions: [
           DocumentTypeIdentifier.mDocPid: CredentialOptions(
             credentialPolicy: .oneTimeUse,
-            batchSize: 60
+            batchSize: 60,
+            reissueTriggerUnused: 2
           ),
           DocumentTypeIdentifier.sdJwtPid: CredentialOptions(
             credentialPolicy: .oneTimeUse,
-            batchSize: 60
+            batchSize: 60,
+            reissueTriggerUnused: 2
           )
         ],
         reIssuanceBackgroundRule: ReIssuanceBackgroundRule(
@@ -480,10 +486,17 @@ struct WalletKitConfigImpl: WalletKitConfig {
 }
 
 private extension WalletKitConfigImpl {
+  /// The certificate `name`, or `nil` when the app does not hold it or it cannot be read. A debug build prints which
+  /// one is missing, as the wallet runs on without it and only its trust checks fail.
   func loadCertificate(_ name: String) -> Data? {
-    guard let url = Bundle.main.url(forResource: name, withExtension: "der") else {
+    do {
+      guard let url = Bundle.main.url(forResource: name, withExtension: "der") else {
+        throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "\(name).der"])
+      }
+      return try Data(contentsOf: url)
+    } catch {
+      error.log()
       return nil
     }
-    return try? Data(contentsOf: url)
   }
 }
