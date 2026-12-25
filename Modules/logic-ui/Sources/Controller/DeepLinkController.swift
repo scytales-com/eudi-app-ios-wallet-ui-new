@@ -46,6 +46,7 @@ final class DeepLinkControllerImpl: DeepLinkController {
   private let pendingLink = OSAllocatedUnfairLock<URL?>(initialState: nil)
   private let areDocumentsLoaded = OSAllocatedUnfairLock(initialState: false)
   private let rqesCallbacks: [URLComponents]
+  private let resumeSigning: @MainActor @Sendable (DeepLink.RqesAuthorization) async -> Void
 
   /// Removes a link an earlier build kept in `UserDefaults`, so that it does not outlive its process.
   /// `rqesCallbackUris` are the signing services' redirect URIs (`ConfigLogic.rqesConfig`).
@@ -53,11 +54,14 @@ final class DeepLinkControllerImpl: DeepLinkController {
     prefsController: PrefsController,
     urlSchemaController: UrlSchemaController,
     walletKitController: WalletKitController,
-    rqesCallbackUris: [String]
+    rqesCallbackUris: [String],
+    resumeSigning: @escaping @MainActor @Sendable (DeepLink.RqesAuthorization) async -> Void
+      = DeepLinkControllerImpl.resumeOpenSigning
   ) {
     self.urlSchemaController = urlSchemaController
     self.walletKitController = walletKitController
     self.rqesCallbacks = rqesCallbackUris.compactMap(URLComponents.init(string:))
+    self.resumeSigning = resumeSigning
     prefsController.remove(forKey: .cachedDeepLink)
   }
 
@@ -151,25 +155,11 @@ final class DeepLinkControllerImpl: DeepLinkController {
       routerHost.push(with: .featureIssuanceModule(.credentialOfferRequest(config: config)))
     case .rqes:
 
-      guard let code = deepLinkExecutable.link.queryItems?.first(where: { $0.name == "code" })?.value else {
+      guard let authorization = deepLinkExecutable.rqesAuthorization else {
         return
       }
 
-      Task { @MainActor in
-
-        while UIApplication.shared.topViewController() == nil {
-          try? await Task.sleep(for: .milliseconds(100))
-        }
-
-        guard let controller = UIApplication.shared.topViewController() else {
-          return
-        }
-
-        try? await EudiRQESUi.instance().resume(
-          on: controller,
-          authorizationCode: code
-        )
-      }
+      Task { [resumeSigning] in await resumeSigning(authorization) }
     }
   }
 
@@ -183,5 +173,23 @@ final class DeepLinkControllerImpl: DeepLinkController {
 
   public func setDocumentsLoaded() {
     areDocumentsLoaded.withLock { $0 = true }
+  }
+
+  /// Hands the signing service's answer to the signing SDK, on the screen in front once there is one.
+  @MainActor
+  static func resumeOpenSigning(with authorization: DeepLink.RqesAuthorization) async {
+    while UIApplication.shared.topViewController() == nil {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    guard let controller = UIApplication.shared.topViewController() else {
+      return
+    }
+
+    try? await EudiRQESUi.instance().resume(
+      on: controller,
+      authorizationCode: authorization.code,
+      authorizationState: authorization.state
+    )
   }
 }

@@ -561,10 +561,11 @@ The `EudiReferenceWalletIDProvider` extension answers requests from apps and web
    `EudiReferenceWalletIDProvider.entitlements`. Five types ship.
 3. Decide how to handle an unverified requester. The extension does not check who asks. It shows a warning that
    the user must accept. If your policy needs a verified requester, check the whole certificate chain in the
-   request's `requestAuthentications` against your trusted list before you set `isRelyingPartyVerified` in
-   `RequestAuthorizationInteractor`. Do not rely on `authorityKeyIdentifier`: it is copied from a certificate that
-   nobody has checked. Add your list-signer certificates to the extension target too. Without them it rejects
-   every list.
+   request's `requestAuthentications` against your trusted list. The extension reads the request in
+   `DcApiDocumentRequest`. Add the result to `DocumentProviderMatch`, and only then set
+   `isRelyingPartyVerified` in `RequestAuthorizationInteractor` (`feature-presentation`). Do not rely on
+   `authorityKeyIdentifier`: it is copied from a certificate that nobody has checked. Add your list-signer
+   certificates to the extension target too. Without them it rejects every list.
 4. Decide whether the "Allow document requests from apps and websites (DC API)" switch should start on, as shipped.
 
 ### Relay Attack Risk In Presentation Flows
@@ -638,7 +639,8 @@ Set the signing service in `RQESConfig.rssps`; see [CONFIGURATION.md](CONFIGURAT
 * The app must hold no production client secret. A secret in an app can be read by anyone. The shipped value
   `somesecret2` is a test value. If the QTSP needs a confidential client, keep the secret on a backend and let the
   backend make those calls.
-* The signing SDK signs at level B-B. Confirm with the QTSP that this meets your signing policy.
+* The signing SDK signs at level B-B, without a timestamp: it does not use `tsaUrl` at present. Confirm with the
+  QTSP that this meets your signing policy.
 * Keep `printLogs` off in release builds, as shipped.
 
 ### Trust Mark Deployment
@@ -730,13 +732,15 @@ settings and the behaviour. Decide:
 ### Data Deletion And Factory Reset
 
 Users can delete one document, one history entry, or everything with "Reset wallet" in Settings. The reset asks
-for the PIN or biometrics and deletes documents, keys, history, PIN, settings and temporary files.
+for the PIN or biometrics and deletes documents, keys, history, PIN, settings and temporary files. It also ends
+a signing that is still open.
 
 * If you store data elsewhere, add its deletion to `WalletResetControllerImpl` in `logic-authentication`. It
   clears the database, the wallet's Keychain items, its settings, and the Caches and temporary folders.
 * The reset does not clear Safari's cookies from an issuer's sign-in, nor data that verifiers already received.
-  The signing SDK keeps an open session in memory until the app restarts. Until then a link to the signing
-  redirect address can open its last step again, also after a lock. Say in your privacy notice what a reset covers.
+  Say in your privacy notice what a reset covers.
+* The signing SDK keeps an open signing in memory until it ends, a new one starts, the wallet is reset or the app
+  restarts. Until then the answer that the signing service still owes can continue it, also after a lock.
 * Deleting documents does not inform issuers. Decide whether your backends must end the wallet's registration too.
 * Describe deletion in the app's help and in the privacy notice.
 
@@ -995,6 +999,7 @@ Run these cases:
 | Signing | Sign a document | The signed document is correct, and the history shows it. |
 | Signing | Cancel, lose the network, let the authorization expire, get a refusal | A clear message and a clean return. |
 | Reset | "Reset wallet" | Everything is deleted. The wallet starts as new. |
+| Reset | "Reset wallet" while the signing service is open in the browser, then approve there | Nothing opens. The wallet stays as new. |
 | Reset | A step of the reset fails | An error with "Try again". |
 | Backends | Each backend unavailable | A clear message. No data is lost. |
 | Update | Install over the previous release | PIN, documents, history and settings are kept. |
