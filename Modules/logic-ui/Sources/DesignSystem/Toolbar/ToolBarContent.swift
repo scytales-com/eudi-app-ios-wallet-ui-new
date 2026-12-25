@@ -21,17 +21,27 @@ public extension ToolBarContent {
     public let id = UUID()
     public let title: LocalizableStringKey?
     public let accessibilityLocator: LocatorType
+    /// The spoken name of an action whose icon does not say what it does; without one, the name of the icon is read.
+    public let accessibilityLabel: LocalizableStringKey?
     public let image: Image?
+    /// Whether the icon has a dot, the sign that what it opens is in use, such as a filter; VoiceOver reads it as
+    /// "Active".
     public let hasIndicator: Bool?
     public let disabled: Bool
     public let tintColor: Color?
     public let isBorderedProminent: Bool
     public let callback: (() -> Void)?
 
+    /// What VoiceOver reads for the dot; nil without one.
+    var accessibilityValue: LocalizableStringKey? {
+      hasIndicator == true ? .activeDescription : nil
+    }
+
     public init(
       title: LocalizableStringKey? = nil,
       image: Image? = nil,
       accessibilityLocator: LocatorType,
+      accessibilityLabel: LocalizableStringKey? = nil,
       hasIndicator: Bool? = nil,
       disabled: Bool = false,
       tintColor: Color? = nil,
@@ -40,6 +50,7 @@ public extension ToolBarContent {
     ) {
       self.title = title
       self.accessibilityLocator = accessibilityLocator
+      self.accessibilityLabel = accessibilityLabel
       self.image = image
       self.hasIndicator = hasIndicator
       self.disabled = disabled
@@ -111,15 +122,19 @@ private struct ActionView: View {
             : action.tintColor
         )
         .disabled(disabled)
-        .accessibilityElement()
         .accessibilityLocator(
-          action.accessibilityLocator
+          action.accessibilityLocator,
+          label: action.accessibilityLabel?.toString
         )
+        .ifLet(action.accessibilityValue) {
+          $0.accessibilityValue(Text($1))
+        }
       } else {
         content
-          .accessibilityElement()
+          .accessibilityElement(children: .combine)
           .accessibilityLocator(
-            action.accessibilityLocator
+            action.accessibilityLocator,
+            label: action.accessibilityLabel?.toString
           )
       }
     }

@@ -87,7 +87,9 @@ public struct WrapListItemView: View {
               height: Theme.shared.dimension.remoteImageIconSize
             )
             .if(listItem.isBlur) {
-              $0.blur(radius: 4, opaque: false)
+              $0
+                .blur(radius: 4, opaque: false)
+                .accessibilityHidden(true)
             }
           } else if let image {
             image
@@ -97,7 +99,9 @@ public struct WrapListItemView: View {
                 height: Theme.shared.dimension.remoteImageIconSize
               )
               .if(listItem.isBlur) {
-                $0.blur(radius: 4, opaque: false)
+                $0
+                  .blur(radius: 4, opaque: false)
+                  .accessibilityHidden(true)
               }
           }
         case .radioButton(let isSelected):
@@ -135,12 +139,21 @@ public struct WrapListItemView: View {
               .if(listItem.isBlur) {
                 $0.blur(radius: 4, opaque: false)
               }
+              .ifLet(blurredMainContentAccessibilityLabel) {
+                $0.accessibilityLabel(Text($1))
+              }
+              .ifLet(blurredPictureAccessibilityValue) {
+                $0.accessibilityValue(Text($1))
+              }
           case .image(let image):
             image
               .resizable().scaledToFit()
               .frame(height: Theme.shared.dimension.remoteImageIconSize)
               .if(listItem.isBlur) {
                 $0.blur(radius: 4, opaque: false)
+              }
+              .ifLet(blurredMainContentAccessibilityLabel) {
+                $0.accessibilityLabel(Text($1))
               }
               .padding(.top, SPACING_EXTRA_SMALL)
           }
@@ -157,11 +170,7 @@ public struct WrapListItemView: View {
                   .lineLimit(1)
                   .multilineTextAlignment(.trailing)
                   .gone(if: text.toString.isEmpty)
-                image
-                  .renderingMode(.template)
-                  .resizable().scaledToFit()
-                  .frame(width: 16, height: 16)
-                  .foregroundColor(color)
+                trailingIcon(image, color: color)
               }
               .frame(alignment: .trailing)
               case .empty, .checkbox, .icon:
@@ -186,11 +195,7 @@ public struct WrapListItemView: View {
       if let trailingContent = listItem.trailingContent {
         switch trailingContent {
         case .icon(let image, let color):
-          image
-            .renderingMode(.template)
-            .resizable().scaledToFit()
-            .frame(width: 16, height: 16)
-            .foregroundColor(color)
+          trailingIcon(image, color: color)
         case .checkbox(let enabled, let isChecked, _):
           WrapCheckboxView(checkboxData: checkboxData(isEnabled: enabled, isChecked: isChecked))
             .accessibilityHidden(true)
@@ -201,10 +206,14 @@ public struct WrapListItemView: View {
     }
     .ifLet(locator) { view, locator in
       view
-        .accessibilityElement()
         .combineChilrenAccessibility(
           locator: locator
         )
+    }
+    .if(isButton && locator == nil) {
+      $0
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
     .ifLet(selection) { view, selection in
       view
@@ -229,9 +238,52 @@ public struct WrapListItemView: View {
     .disabled(self.isLoading)
     .shimmer(isLoading: self.isLoading)
   }
+
+  private func trailingIcon(_ image: Image, color: Color) -> some View {
+    image
+      .renderingMode(.template)
+      .resizable().scaledToFit()
+      .frame(width: 16, height: 16)
+      .foregroundColor(color)
+      .ifLet(listItem.trailingAccessibilityLabel) {
+        $0.accessibilityLabel(Text($1))
+      }
+      .accessibilityHidden(isButton && listItem.trailingAccessibilityLabel == nil)
+  }
 }
 
 extension WrapListItemView {
+
+  /// Whether VoiceOver reads the row as one button: it ends with an icon, the sign that a tap opens something, and the
+  /// whole row is tappable. The icon is then read only if the item says what it tells the user.
+  var isButton: Bool {
+    switch listItem.trailingContent {
+    case .icon, .textWithIcon:
+      clickableArea == .entireRow && action != nil
+    case .checkbox, .empty, nil:
+      false
+    }
+  }
+
+  /// What VoiceOver reads in place of the blurred main content, so that it does not say what the screen hides; nil when
+  /// it reads the main content itself.
+  var blurredMainContentAccessibilityLabel: LocalizableStringKey? {
+    listItem.isBlur && !isMainContentPictureName ? .hiddenValueDescription : nil
+  }
+
+  /// What VoiceOver reads after the name of a blurred leading picture, as it skips the picture itself; nil for any other
+  /// row.
+  var blurredPictureAccessibilityValue: LocalizableStringKey? {
+    listItem.isBlur && isMainContentPictureName ? .hiddenValueDescription : nil
+  }
+
+  /// Whether the main content is only the name of the leading picture, as in the row of a portrait.
+  private var isMainContentPictureName: Bool {
+    if case .remoteImage = listItem.leadingContent, case .text = listItem.mainContent {
+      return true
+    }
+    return false
+  }
 
   /// The choice the row shows, for VoiceOver: a trailing checkbox, or a leading radio button or checkbox (the trailing
   /// checkbox wins if both); nil for any other row, which keeps its own accessibility. The user can change it when it
